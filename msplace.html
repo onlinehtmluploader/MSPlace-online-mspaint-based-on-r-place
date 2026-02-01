@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>MSPlace - Parody on mspaint + r/place</title>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+<style>
+body{margin:0;background:#222;color:#fff;font-family:sans-serif}
+#top{background:#333;padding:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+canvas{background:#fff;display:block;cursor:crosshair;width:100%;height:calc(100vh - 60px);}
+#users a{color:#fff;background:#555;padding:2px 6px;border-radius:4px;text-decoration:none;margin:2px;display:inline-block;}
+#users a:hover{background:#777}
+</style>
+</head>
+<body>
+<div id="top">
+<b>🎨 MSPlace</b>
+<input id="nick" placeholder="никнейм">
+<input type="color" id="color" value="#000000">
+<input type="range" id="size" min="1" max="20" value="4">
+<input id="room" placeholder="комната" value="public">
+<button onclick="setRoom()">Войти</button>
+<span id="status">offline</span>
+<div id="users"></div>
+</div>
+<canvas id="c"></canvas>
+<script>
+const firebaseConfig = {
+  apiKey: "AIzaSyBqCJYYMrgiTuNf-bIOIk3oBa4uV1pRhy8",
+  authDomain: "online-paint-msplace.firebaseapp.com",
+  databaseURL: "https://online-paint-msplace-default-rtdb.firebaseio.com",
+  projectId: "online-paint-msplace",
+  storageBucket: "online-paint-msplace.firebasestorage.app",
+  messagingSenderId: "332632478240",
+  appId: "1:332632478240:web:25c60e032ce576df1c6245"
+};
+firebase.initializeApp(firebaseConfig);
+const db = firebase.database();
+
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const color = document.getElementById('color');
+const size = document.getElementById('size');
+const status = document.getElementById('status');
+const usersList = document.getElementById('users');
+
+function resizeCanvas(){
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight - document.getElementById('top').offsetHeight;
+}
+window.addEventListener('resize', resizeCanvas);
+resizeCanvas();
+
+let roomRef = null;
+let nickname = '';
+let drawing=false, last={};
+let userId = Math.random().toString(36).substr(2,9);
+
+function setRoom(){
+  nickname = document.getElementById('nick').value.trim();
+  if(!nickname){ alert('Введите никнейм'); return; }
+
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  const room = document.getElementById('room').value || 'public';
+  if(roomRef) roomRef.off();
+  roomRef = db.ref('rooms/'+room);
+  // ограничиваем максимум 100 линий, чтобы поддерживать до ~100 человек без лагов
+  roomRef.limitToLast(100).on('child_added', snap => draw(snap.val(), false));
+  status.textContent = 'online: '+room;
+
+  const userRef = db.ref('rooms/'+room+'/users/'+userId);
+  userRef.set(nickname);
+  userRef.onDisconnect().remove();
+
+  const usersRef = db.ref('rooms/'+room+'/users');
+  usersRef.on('value', snapshot => {
+    const users = snapshot.val() || {};
+    usersList.innerHTML = '';
+    Object.values(users).slice(0,100).forEach(u => { // показываем максимум 100
+      const a = document.createElement('a');
+      a.href = '#';
+      a.textContent = u;
+      a.onclick = e => { e.preventDefault(); alert('Клик на '+u); };
+      usersList.appendChild(a);
+    });
+  });
+}
+
+canvas.onmousedown = e => { if(!roomRef) return; drawing=true; last={x:e.offsetX, y:e.offsetY}; };
+canvas.onmouseup = ()=> drawing=false;
+canvas.onmouseleave = ()=> drawing=false;
+canvas.onclick = e => { if(!roomRef) return; ctx.fillStyle=color.value; ctx.font='12px sans-serif'; ctx.fillText(nickname, e.offsetX+6, e.offsetY+6); };
+canvas.onmousemove = e => { if(!drawing || !roomRef) return; const data={x0:last.x,y0:last.y,x1:e.offsetX,y1:e.offsetY,color:color.value,size:size.value,nick:nickname}; roomRef.push(data); draw(data,false); last={x:e.offsetX,y:e.offsetY}; };
+
+function draw(d, showNick){
+  ctx.strokeStyle=d.color;
+  ctx.lineWidth=d.size;
+  ctx.lineCap='round';
+  ctx.beginPath();
+  ctx.moveTo(d.x0,d.y0);
+  ctx.lineTo(d.x1,d.y1);
+  ctx.stroke();
+}
+</script>
+</body>
+</html>
